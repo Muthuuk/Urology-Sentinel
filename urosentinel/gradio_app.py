@@ -45,7 +45,10 @@ def build_app(screening: ScreeningService, clinical: ClinicalService):
         ax.set_xlim(0, 1); ax.set_title("Probability by condition"); plt.tight_layout()
         return md, fig
 
+    from .consent import close_gate, open_gate
+
     with gr.Blocks(title="UroSentinel") as demo:
+        main = open_gate("UroSentinel")   # research-use notice before anything else
         gr.Markdown(f"# UroSentinel: explainable bladder health support\n_{DISCLAIMER}_")
         with gr.Tab("Patient check"):
             inp = [gr.Slider(20, 90, 55, step=1, label="Age"), gr.Radio(["Female", "Male"], value="Female", label="Sex"),
@@ -63,4 +66,5 @@ def build_app(screening: ScreeningService, clinical: ClinicalService):
                     gr.Checkbox(label="Fever"), gr.Checkbox(label="Dysuria"), gr.Checkbox(label="Visible haematuria"),
                     gr.Checkbox(label="Nitrite positive"), gr.Checkbox(label="Neurological condition"), gr.Checkbox(label="Weak stream")]
             gr.Button("Assess", variant="primary").click(clinician, inp2, [gr.Markdown(), gr.Plot()])
+        close_gate(main)
     return demo
