@@ -13,6 +13,11 @@ from . import DISCLAIMER
 from .service import ClinicalService, ScreeningService
 
 
+# Shared clinician feedback form for all five AI agent apps; this link pre-selects "UroSentinel" in question 1.
+FEEDBACK_FORM_URL = ("https://forms.cloud.microsoft/Pages/ResponsePage.aspx?id=avQQIp-I0UecSYeCHmv1UQ3bz4pAts1IrL2vItohW7FUM1FKN0JERjNON0lPSEpMWU5CSFVDSzY1VS4u"
+                     "&r2f3eb0c5080a474b989b28d08591d169=%22UroSentinel%22")
+
+
 def build_app(screening: ScreeningService, clinical: ClinicalService):
     import gradio as gr
 
@@ -50,6 +55,7 @@ def build_app(screening: ScreeningService, clinical: ClinicalService):
     with gr.Blocks(title="UroSentinel") as demo:
         main = open_gate("UroSentinel")   # research-use notice before anything else
         gr.Markdown(f"# UroSentinel: explainable bladder health support\n_{DISCLAIMER}_")
+        gr.Button("💬 Give feedback (short anonymous form)", link=FEEDBACK_FORM_URL, variant="secondary", size="sm")
         with gr.Tab("Patient check"):
             inp = [gr.Slider(20, 90, 55, step=1, label="Age"), gr.Radio(["Female", "Male"], value="Female", label="Sex"),
                    gr.Slider(130, 210, 165, step=1, label="Height (cm)"), gr.Slider(35, 200, 75, step=1, label="Weight (kg)"),
@@ -66,5 +72,10 @@ def build_app(screening: ScreeningService, clinical: ClinicalService):
                     gr.Checkbox(label="Fever"), gr.Checkbox(label="Dysuria"), gr.Checkbox(label="Visible haematuria"),
                     gr.Checkbox(label="Nitrite positive"), gr.Checkbox(label="Neurological condition"), gr.Checkbox(label="Weak stream")]
             gr.Button("Assess", variant="primary").click(clinician, inp2, [gr.Markdown(), gr.Plot()])
+        with gr.Tab("Feedback"):
+            gr.Markdown("Your view matters most on **usefulness** and **what a real tool would need**. The feedback "
+                        "form takes about 5-10 minutes, is anonymous and opens in a new tab with UroSentinel already "
+                        "selected. Please do not enter any patient information.")
+            gr.Button("💬 Give feedback (Microsoft Form)", link=FEEDBACK_FORM_URL, variant="primary")
         close_gate(main)
     return demo
