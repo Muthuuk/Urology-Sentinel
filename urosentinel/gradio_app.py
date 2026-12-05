@@ -20,6 +20,8 @@ FEEDBACK_FORM_URL = ("https://forms.cloud.microsoft/Pages/ResponsePage.aspx?id=a
 # Shared video for all the AI agent apps: why AI agents, their benefits and safety, shown with Trust-Sentinel.
 # Set to "" to hide the panel. Uses youtube-nocookie.com so no tracking cookies are set until the viewer presses play.
 WHY_AGENTS_VIDEO_ID = "k60rONKJUDI"
+# This app's own guided tour, shown open near the top of the app ("" hides it).
+TOUR_VIDEO_ID = "XStp36CooY8"
 
 
 def video_html(video_id: str, title: str) -> str:
@@ -70,6 +72,9 @@ def build_app(screening: ScreeningService, clinical: ClinicalService):
         main = open_gate("UroSentinel")   # research-use notice before anything else
         gr.Markdown(f"# UroSentinel: explainable bladder health support\n_{DISCLAIMER}_")
         gr.Button("💬 Give feedback (short anonymous form)", link=FEEDBACK_FORM_URL, variant="secondary", size="sm")
+        if TOUR_VIDEO_ID:
+            with gr.Accordion("▶ New here? Watch the guided tour (under 2 minutes)", open=True):
+                gr.HTML(video_html(TOUR_VIDEO_ID, "UroSentinel: guided tour"))
         if WHY_AGENTS_VIDEO_ID:
             with gr.Accordion("▶ Why AI agents? Benefits and safety, with Trust-Sentinel", open=False):
                 gr.HTML(video_html(WHY_AGENTS_VIDEO_ID, "Why AI agents? Benefits and safety, with Trust-Sentinel"))
