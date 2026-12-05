@@ -14,6 +14,7 @@ POINTS = (
     "Results can be wrong.",
     "By continuing you confirm that you are a healthcare professional, student or researcher trying "
     "the tool for learning or feedback only.",
+    "Anonymous visit counts and button clicks are collected to see how the app is used (no cookies, no personal data).",
 )
 
 BANNER_HTML = ("<div style='background:#fbe7c3;color:#5c3a00;border-radius:8px;padding:8px 14px;"
