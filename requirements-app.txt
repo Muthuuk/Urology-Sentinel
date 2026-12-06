@@ -1,0 +1,9 @@
+# Packages for the hosted web app (Render). The Colab notebook uses requirements.txt.
+gradio>=5.0
+numpy
+pandas
+scikit-learn>=1.3
+matplotlib
+shap>=0.44
+lime
+requests

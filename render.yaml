@@ -1,0 +1,17 @@
+# Render.com blueprint for the UroSentinel web app.
+# Render reads this file when you choose New > Blueprint and select this repository, and then
+# redeploys automatically after every push to GitHub (no manual file uploads).
+services:
+  - type: web
+    name: urosentinel
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements-app.txt
+    # The app trains its two models at start-up, as on Hugging Face, then opens on Render's port.
+    startCommand: PYTHONPATH=. GRADIO_SERVER_NAME=0.0.0.0 GRADIO_SERVER_PORT=$PORT python space/app.py
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: GRADIO_ANALYTICS_ENABLED
+        value: "False"
+    autoDeploy: true
