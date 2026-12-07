@@ -2,8 +2,8 @@ cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
 title: "Urology-Sentinel (UroSentinel): explainable, ethics-by-design AI for bladder health screening and differential diagnosis (research prototype)"
 type: software
-version: 3.0.0
-date-released: 2026-11-27
+version: "3.1.0"
+date-released: 2026-12-07
 license: MIT
 repository-code: "https://github.com/Muthuuk/Urology-Sentinel"
 authors:
