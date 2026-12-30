@@ -151,6 +151,34 @@ def test_screening_service_output(trained):
     assert "Not a medical device" in r["disclaimer"]
 
 
+def test_patient_reasons_say_back_what_was_ticked(trained):
+    # Regression: an unticked "leak when coughing" box was reported in words that sounded ticked.
+    s = ScreeningService(trained[0])
+    f = s.to_features(66, "Male", 164, 60, "Borderline", True, False, 1)
+    from urosentinel.explain import plain_english
+    text = " ".join(plain_english([(k, 0.1) for k in f], f, "patient"))
+    assert "You ticked weak or failing kidneys" in text and "You did not tick leaking when coughing" in text
+    assert "borderline diabetes" in text and "Your age (66)" in text and "get up once" in text
+
+
+def test_kidney_answer_always_gets_kidney_advice(trained):
+    s = ScreeningService(trained[0])
+    yes = s.predict(s.to_features(66, "Male", 164, 60, "Borderline", True, False, 1), explain=False)
+    no = s.predict(s.to_features(66, "Male", 164, 60, "Borderline", False, False, 1), explain=False)
+    assert any("does not check your kidneys" in a for a in yes["advice"])
+    assert not any("kidney" in a.lower() for a in no["advice"])
+
+
+def test_out_of_100_matches_the_real_rate(trained):
+    # Regression: the balanced model's raw score was shown as "out of 100 people", several times too high.
+    sm = trained[0]
+    raw = sm.predict_proba(sm.X_train)[:, 1]
+    real = np.array([sm.real_life_probability(p) for p in raw])
+    rate = sm.y_train.mean()
+    assert abs(real.mean() - rate) < 0.03 and raw.mean() > 1.5 * rate
+    assert (np.argsort(real) == np.argsort(raw)).all()          # order of patients unchanged
+
+
 def test_clinical_service_triage_flags_and_feedback(trained, tmp_path):
     _, cm, R = trained
     svc = ClinicalService(cm, R, rs.CLINICAL_CUTS, feedback_path=str(tmp_path / "fb.csv"))
@@ -165,6 +193,15 @@ def test_clinical_service_triage_flags_and_feedback(trained, tmp_path):
     path = svc.log_feedback(x, r, "BOO_BPH", "test")
     assert pd.read_csv(path).shape[0] == 1
     assert "<html>" in html_report(x, r)
+
+
+def test_possible_infection_blocks_a_confident_bladder_pain_result(trained):
+    # Regression: 99% "bladder pain syndrome" was shown with a positive nitrite test and 3 infections in a year.
+    from urosentinel.service import infection_caution
+    x = {"Nitrite_Positive": 1.0, "Recurrent_UTI_Count": 3}
+    assert "urine culture" in infection_caution(x, "IC_BPS") and "3 urine infections" in infection_caution(x, "OAB")
+    assert infection_caution(x, "Acute_Cystitis") == ""
+    assert infection_caution({"Nitrite_Positive": 0.0, "Recurrent_UTI_Count": 0}, "IC_BPS") == ""
 
 
 def test_red_flags_quiet_for_unremarkable_case():

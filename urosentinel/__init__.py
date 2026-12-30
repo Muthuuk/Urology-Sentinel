@@ -18,7 +18,7 @@ This is research software. It is not a medical device and must not be used to di
 or treat patients.
 """
 
-__version__ = "3.0.0"
+__version__ = "3.1.1"
 
 DISCLAIMER = (
     "Research prototype only. Not a medical device. It does not diagnose any condition. "

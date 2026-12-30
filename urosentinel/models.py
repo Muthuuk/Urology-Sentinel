@@ -117,6 +117,20 @@ class TrainedModel:
     def predict_proba(self, X: pd.DataFrame) -> np.ndarray:
         return self.pipeline.predict_proba(X[self.features])
 
+    def real_life_probability(self, p: float) -> float:
+        """Turn a two-class model score into the share of similar people who really have the symptom.
+
+        Models trained with ``class_weight="balanced"`` treat "yes" and "no" as equally common. That helps
+        them find cases, but it makes the raw score far higher than the true rate. This undoes the
+        balancing using the numbers of "yes" and "no" people in the training data. The order of
+        patients, the threshold and the risk bands do not change.
+        """
+        if self.y_train is None or getattr(self.pipeline[-1], "class_weight", None) != "balanced":
+            return float(p)
+        yes = float(np.sum(self.y_train))
+        no = float(len(self.y_train) - yes)
+        return float(p * yes / (p * yes + (1 - p) * no))
+
 
 def train_binary(df: pd.DataFrame, features: list, target: str, model: str = "gradient_boosting",
                  weight_col: str | None = None, target_sensitivity: float = 0.85,

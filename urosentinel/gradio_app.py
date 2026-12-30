@@ -118,7 +118,10 @@ def build_app(screening: ScreeningService, clinical: ClinicalService):
              "Weak_Stream": float(weak)}
         r = clinical.predict(x)
         md = ("".join(f"**RED FLAG:** {f}\n\n" for f in r["red_flags"]) +
-              f"### Suggestion: {r['suggestion']} ({r['probabilities'][r['suggestion']]:.0%})\n**Triage:** {r['triage']}\n\n"
+              # No percentage in the headline when it could mislead: possible infection, or no similar past patients.
+              (f"### Closest pattern only: {r['suggestion']} (not confirmed)\n" if r["caution"] or r["rough_set"]["status"] == "unseen"
+               else f"### Suggestion: {r['suggestion']} ({r['probabilities'][r['suggestion']]:.0%})\n") +
+              f"**Triage:** {r['triage']}\n\n"
               f"**Rough set:** {r['rough_set']['status']} ({r['rough_set']['matches']} similar past patients)\n\n"
               f"**Guideline pointer:** {r['guideline']}\n\n"
               f"**SHAP and LIME agree on {r['agreement']:.0%} of the top 3 reasons.** Main reasons (SHAP, model units):\n\n" +

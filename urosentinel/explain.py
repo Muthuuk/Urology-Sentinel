@@ -127,6 +127,32 @@ def describe(f: str, val) -> str:
     return f"{name}: {int(v) if v.is_integer() else round(v, 1)}"
 
 
+def patient_answer(f: str, val) -> str:
+    """Say back what the patient entered, so an unticked box is never mistaken for a ticked one."""
+    if val is None or val != val:                 # None or NaN
+        return f"Your answer about {FEATURE_TEXT.get(f, f)}"
+    v = float(val)
+    if f == "age":
+        return f"Your age ({v:.0f})"
+    if f == "female":
+        return "Being female" if v else "Being male"
+    if f == "bmi":
+        return f"Your body weight for your height (BMI {v:.1f})"
+    if f == "diabetes":
+        return {0.0: "You said you do not have diabetes", 0.5: "You said you have borderline diabetes"}.get(
+            v, "You said you have diabetes")
+    if f == "kidney_weak":
+        return "You ticked weak or failing kidneys" if v else "You did not tick weak or failing kidneys"
+    if f == "stress_leak":
+        return ("You ticked leaking when coughing, sneezing or lifting" if v
+                else "You did not tick leaking when coughing, sneezing or lifting")
+    if f == "nocturia":
+        times = {0: "do not get up", 1: "get up once", 2: "get up twice"}.get(
+            int(v), "get up 5 or more times" if v >= 5 else f"get up {v:.0f} times")
+        return f"You said you {times} at night to pass urine"
+    return f"Your answer about {FEATURE_TEXT.get(f, f)}"
+
+
 def plain_english(top: list[tuple[str, float]], values: dict, audience: str = "patient") -> list[str]:
     """Turn the top SHAP contributions into short sentences.
 
@@ -139,7 +165,7 @@ def plain_english(top: list[tuple[str, float]], values: dict, audience: str = "p
         direction = "raised" if v > 0 else "lowered"
         val = values.get(f)
         if audience == "patient":
-            lines.append(f"Your answer about {FEATURE_TEXT.get(f, f)} {direction} the result.")
+            lines.append(f"{patient_answer(f, val)}: this {direction} the result.")
         else:
             lines.append(f"{describe(f, val)}: {direction} the score by {abs(v):.2f}")
     return lines

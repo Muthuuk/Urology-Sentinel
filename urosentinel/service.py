@@ -33,6 +33,14 @@ PATIENT_ADVICE = [
     "Speak to your GP or practice nurse if symptoms bother you. Help is available and it works.",
 ]
 
+# Shown whenever the kidney box is ticked, whatever the bladder result: this check says nothing about kidneys.
+KIDNEY_ADVICE = [
+    "You ticked weak or failing kidneys. This check looks only at bladder leaks. It does not check your kidneys, "
+    "so a low result here does not mean your kidneys are fine. Keep your kidney appointments and blood tests.",
+    "Ask your GP, pharmacist or kidney team before you change how much you drink, or take a new medicine, "
+    "including anti-inflammatory painkillers such as ibuprofen.",
+]
+
 
 class ScreeningService:
     def __init__(self, trained_model, moderate_cut: float | None = None, high_cut: float = 0.5):
@@ -52,7 +60,9 @@ class ScreeningService:
         row = pd.DataFrame([features])[self.tm.features]
         p = float(self.tm.predict_proba(row)[0, 1])
         band = "low" if p < self.low_cut else ("moderate" if p < self.high_cut else "high")
-        out = {"probability": p, "band": band, "per_100": int(round(p * 100)), "features": features}
+        out = {"probability": p, "band": band, "features": features}
+        out["real_life_probability"] = self.tm.real_life_probability(p)
+        out["per_100"] = int(round(100 * out["real_life_probability"]))
         if explain:
             e = ex.shap_explain(self.tm, row)
             top = ex.top_features_shap(e, k=3)
@@ -65,6 +75,8 @@ class ScreeningService:
             "high": "Your answers suggest a higher chance of bladder urgency with leaks.",
         }[band]
         out["advice"] = PATIENT_ADVICE if band != "low" else PATIENT_ADVICE[-1:]
+        if features.get("kidney_weak") == 1:
+            out["advice"] = KIDNEY_ADVICE + list(out["advice"])
         out["disclaimer"] = DISCLAIMER
         return out
 
@@ -105,6 +117,23 @@ def red_flags(x: dict) -> list[str]:
     return flags
 
 
+def infection_caution(x: dict, suggestion: str) -> str:
+    """Warn when the model suggests a non-infection condition although the answers point to infection.
+
+    OAB and bladder pain syndrome are only accepted after infection has been ruled out, so a positive
+    nitrite test or three or more infections in the past year must never sit under a confident headline.
+    """
+    signs = []
+    if x.get("Nitrite_Positive") == 1:
+        signs.append("a positive nitrite test")
+    if (x.get("Recurrent_UTI_Count") or 0) >= 3:
+        signs.append(f"{x['Recurrent_UTI_Count']:.0f} urine infections in the past year")
+    if not signs or suggestion not in ("OAB", "IC_BPS"):
+        return ""
+    return (f"Infection has not been ruled out ({' and '.join(signs)}). Send a urine culture before accepting "
+            "this pattern. If the patient has a catheter, a dipstick is not reliable.")
+
+
 class ClinicalService:
     def __init__(self, trained_model, rough_set, cuts: dict, feedback_path: str = "clinician_feedback.csv"):
         self.tm, self.rs, self.cuts, self.feedback_path = trained_model, rough_set, cuts, feedback_path
@@ -132,6 +161,11 @@ class ClinicalService:
                          if margin < 0.2 else
                          "Consistent with similar past patients." if rst["status"] == "certain" else
                          "No closely matching past patients; rely on clinical judgement.")
+        out["caution"] = infection_caution(x, top)
+        if out["caution"]:
+            out["refer"], out["triage"] = True, out["caution"]
+        elif rst["status"] == "unseen":
+            out["refer"] = True              # no similar past patients, so the percentage cannot be relied on
         if explain:
             e = ex.shap_explain(self.tm, row, class_index=top_i)
             top_s = ex.top_features_shap(e, k=4)
