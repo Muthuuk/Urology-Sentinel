@@ -35,7 +35,19 @@
 
   // Unit text that contains numbers ("x10^9/L", "mL/min/1.73m2") is removed before looking for the result.
   const UNIT_NOISE = [/x?\s*10\s*[\^*eE]?\s*(9|12)\s*\/\s*l\b/gi, /\bml\s*\/\s*min(\s*\/\s*1\.73\s*m\s*\^?2)?/gi, /\/?\s*1\.73\s*m\s*\^?2/gi, /\bper\s+1\.73\s*m2\b/gi];
-  const NUM = "(?:\\d+(?:[.,]\\d+)?)";
+  // A comma followed by exactly three digits is a thousands separator ("1,200" is 1200, never 1.2). A space does the
+  // same only when a unit, a bracket or the end of the line follows, so "412 150-400" stays a result and its range.
+  const NUM = "(?:\\d{1,3}(?:,\\d{2,3})*,\\d{3}(?:\\.\\d+)?(?![\\d,])|\\d{1,3}(?: \\d{3})+(?=\\s*(?:[a-zµ%(\\[]|$))|\\d+(?:[.,]\\d+)?)";
+  const toNumber = (t) => parseFloat(/^\d{1,3}((,\d{2,3})*,\d{3}|( \d{3})+)(\.\d+)?$/.test(t) ? t.replace(/[, ]/g, "") : t.replace(",", "."));
+
+  // Results that cannot be real in the unit this app uses. Some laboratories print cell counts per microlitre ("7,500",
+  // or "2,50,000" in Indian grouping); reading those as x10^9/L would raise a false alarm, so the person is asked instead.
+  const MOST = { wbc: 999, neut: 999, lymph: 999, mono: 200, eos: 200, baso: 200, plt: 5000, k: 20, na: 250, hb: 300, inr: 30, esr: 200, crp: 1000, albumin: 100, calcium: 10, mg: 15 };
+  const COUNTS = ["wbc", "neut", "lymph", "mono", "eos", "baso", "plt"];
+  function impossible(id, value) {
+    if (MOST[id] == null || value <= MOST[id]) return "";
+    return COUNTS.includes(id) ? "this looks like cells per microlitre; divide by 1000 to enter x10^9/L" : "too high to be a real result in this unit; please check";
+  }
 
   // Dates on the same line ("21 Oct 2026", "21/10/2026", "2026-10-21") are taken out before the result is read,
   // and kept so that the newest of several results for the same test can be chosen.
@@ -85,19 +97,22 @@
     }
     const m = r.match(new RegExp("(?:^|[^a-z0-9.<>≤≥])([<>]=?|≤|≥)?\\s*(" + NUM + ")\\s*(%|[a-zµu][a-zµu/^0-9.*]*)?", "i"));
     if (!m) return null;
-    const value = parseFloat(m[2].replace(",", "."));
+    const value = toNumber(m[2]);
     if (!isFinite(value)) return null;
+    // A minus sign directly before the result: a blood level cannot be negative, so ask instead of dropping the sign.
+    const numAt = m.index + m[0].indexOf(m[2]);
+    if (/(^|\s)[-\u2212]$/.test(r.slice(0, numAt))) return { bad: "-" + m[2] };
     let unit = (m[3] || "").toLowerCase().replace("µ", "u");
     const after = r.slice(m.index + m[0].length);
     if (!unit) { const um = after.match(/^\s*(%|[a-zµu]+\s*\/\s*[a-z0-9.]+)/i); if (um) unit = um[1].toLowerCase().replace(/\s+/g, "").replace("µ", "u"); }
     let range = null;
     const rm = after.match(new RegExp("[\\[(]?\\s*(" + NUM + ")\\s*(?:-|–|—|to)\\s*(" + NUM + ")\\s*[\\])]?"));
     if (rm) {
-      const lo = parseFloat(rm[1].replace(",", ".")), hi = parseFloat(rm[2].replace(",", "."));
+      const lo = toNumber(rm[1]), hi = toNumber(rm[2]);
       if (hi > lo) range = [lo, hi];
     } else {
       const um2 = after.match(new RegExp("[\\[(]\\s*(<|less than|up to)\\s*(" + NUM + ")\\s*[\\])]", "i"));
-      if (um2) range = [0, parseFloat(um2[2].replace(",", "."))];
+      if (um2) range = [0, toNumber(um2[2])];
     }
     return { value, sign: m[1] || "", unit, range };
   }
@@ -133,7 +148,13 @@
     // The same test can appear more than once (different dates, or different names for the same test, as in the
     // NHS App). Use the newest dated result; with no dates, the first one. The others are kept to show alongside.
     Object.keys(found).forEach((id) => {
-      const list = found[id];
+      found[id].forEach((x) => {
+        if (x.bad || x.posneg) return;
+        const why = impossible(id, toStandard(id, x).value);
+        if (why) x.bad = `${x.sign || ""}${x.value} (${why})`;
+      });
+      const list = found[id].filter((x) => !x.bad);
+      if (!list.length) { out[id] = { bad: found[id][0].bad, line: found[id][0].line }; return; }
       const dated = list.filter((x) => x.date);
       const pick = dated.length ? dated.reduce((a, b) => (b.date > a.date ? b : a)) : list[0];
       const r = Object.assign(pick, toStandard(id, pick));
@@ -448,6 +469,7 @@
       ids.forEach((id) => {
         const inp = inputs[id], row = inp.closest("tr"), r = found[id];
         if (!r) return;
+        if (r.bad) { inp.value = r.bad; row.querySelector(".bt-from").textContent = "could not be read safely; please check"; return; }
         n++;
         if (TESTS[id].posneg) inp.value = r.posneg; else inp.value = (r.sign && /</.test(r.sign) ? "<" : r.sign && />/.test(r.sign) ? ">" : "") + r.value;
         if (r.labRange) inp.dataset.labRange = r.labRange.join(","); else delete inp.dataset.labRange;
@@ -462,7 +484,8 @@
       raw.querySelector("pre").textContent = text.slice(0, 6000);
       raw.hidden = false;
       trace("Plan", `Found ${n} of the ${ids.length} tests this app explains.`);
-      setStatus(n ? `Found ${n} result(s). Please check the numbers below against your report, correct any mistakes, then press "Explain my results".`
+      const unread = ids.filter((id) => found[id] && found[id].bad).length;
+      setStatus(n || unread ? `Found ${n} result(s). Please check the numbers below against your report, correct any mistakes, then press "Explain my results".${unread ? ` ${unread} could not be read safely and need(s) correcting.` : ""}`
         : "No results for this app were found. Type your results into the boxes below instead.", !n);
       if (n) form.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
@@ -474,9 +497,18 @@
         const s = String(inp.value || "").trim();
         if (!s) return;
         if (t.posneg) { results[id] = { posneg: s }; return; }
-        const m = s.replace(",", ".").match(/^([<>]=?)?\s*(\d+(?:\.\d+)?)$/);
+        const m = s.replace(/≥/g, ">").replace(/≤/g, "<").match(/^([<>]=?)?\s*(\d{1,3}(?:,\d{2,3})*,\d{3}(?:\.\d+)?|\d{1,3}(?: \d{3})+(?:\.\d+)?|\d+(?:[.,]\d+)?)\s*(%|[a-zµ][a-zµ0-9^/.*]*)?$/i);
         if (!m) { results[id] = { bad: s }; return; }
-        results[id] = { value: parseFloat(m[2]), sign: m[1] || "", labRange: inp.dataset.labRange ? inp.dataset.labRange.split(",").map(Number) : null, convNote: inp.dataset.conv || "",
+        const norm = (u) => (u || "").toLowerCase().replace("µ", "u").replace(/\s+/g, ""), typedUnit = norm(m[3]);
+        let value = toNumber(m[2]), conv = inp.dataset.conv || "";
+        const known = !typedUnit || typedUnit === norm(t.unit) || (t.convert || []).some((c) => c.unit === typedUnit);
+        if (!known) { results[id] = { bad: s }; return; }
+        if (typedUnit && typedUnit !== norm(t.unit)) { const std = toStandard(id, { value, unit: typedUnit }); value = std.value; conv = std.convNote; }
+        // Haemoglobin under 25 g/L is almost always a g/dL result typed in the wrong unit: ask, do not raise an alarm.
+        if (id === "hb" && !typedUnit && value < 25) { results[id] = { bad: s + " (this looks like g/dL; the box is in g/L)" }; return; }
+        const why = impossible(id, value);
+        if (why) { results[id] = { bad: `${s} (${why})` }; return; }
+        results[id] = { value, sign: m[1] || "", labRange: inp.dataset.labRange ? inp.dataset.labRange.split(",").map(Number) : null, convNote: conv,
           dateLabel: inp.dataset.date || "", others: inp.dataset.others ? JSON.parse(inp.dataset.others) : [] };
       });
       return results;
@@ -485,9 +517,12 @@
     function run() {
       const all = collect();
       const bad = Object.keys(all).filter((id) => all[id].bad);
+      const typed = {}; bad.forEach((id) => (typed[id] = all[id].bad));
+      const badText = (list) => list.map((id) => `${TESTS[id].name} "${typed[id]}"`).join(", ");
       bad.forEach((id) => delete all[id]);
       const person = { sex: sex.value, age: age.value ? +age.value : 0, warfarin: warf.checked };
       out.innerHTML = "";
+      if (bad.length && !Object.keys(all).length) { setStatus("Not understood, so not explained: " + badText(bad) + ". Please correct it.", true); return; }
       if (!Object.keys(all).length) { setStatus("Enter at least one result, upload a report, or press \"Try an example\".", true); return; }
       trace("Act", `Comparing ${Object.keys(all).length} result(s) with the lab's printed range where available, otherwise typical UK adult ranges.`);
       const list = explainAll(all, person);
@@ -496,7 +531,7 @@
       const nowN = urgent.filter((x) => !x.old).length, oldN = urgent.length - nowN;
       out.append(el("div", { class: "bt-sum" }, `${list.length} result(s) explained: ` + [nowN ? `${nowN} need advice today` : "", oldN ? `${oldN} far from the usual range in an older result` : "",
         `${outside.length} outside the usual range`, `${list.length - urgent.length - outside.length} in range or for information`].filter(Boolean).join(", ") + "."));
-      if (bad.length) out.append(el("p", { class: "bt-small" }, "Not understood (please type a number): " + bad.map((id) => TESTS[id].name).join(", ")));
+      if (bad.length) out.append(el("p", { class: "bt-small" }, "Not understood, so not explained: " + badText(bad)));
       const nowU = urgent.filter((x) => !x.old), oldU = urgent.filter((x) => x.old);
       if (nowU.length) out.append(el("div", { class: "bt-urgent", role: "alert" }, el("b", {}, "Please get advice today about: " + nowU.map((x) => x.name).join(", ") + "."),
         el("div", {}, "Contact your GP surgery or NHS 111 (call 111 or go to 111.nhs.uk). Call 999 if you have chest pain, severe breathlessness, heavy bleeding, confusion or you feel you are getting worse quickly.")));
